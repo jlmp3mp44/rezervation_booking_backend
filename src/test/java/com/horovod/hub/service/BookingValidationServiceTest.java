@@ -30,7 +30,7 @@ class BookingValidationServiceTest {
         HorovodProperties properties = new HorovodProperties();
         properties.setMaxConcurrentPerSlot(2);
         validationService = new BookingValidationService(properties, bookingRepository);
-        when(bookingRepository.findAll()).thenReturn(List.of());
+        org.mockito.Mockito.lenient().when(bookingRepository.findAll()).thenReturn(List.of());
     }
 
     @Test
