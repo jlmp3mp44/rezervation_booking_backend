@@ -15,7 +15,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.lenient;
 
 @ExtendWith(MockitoExtension.class)
 class BookingValidationServiceTest {
@@ -30,7 +30,7 @@ class BookingValidationServiceTest {
         HorovodProperties properties = new HorovodProperties();
         properties.setMaxConcurrentPerSlot(2);
         validationService = new BookingValidationService(properties, bookingRepository);
-        when(bookingRepository.findAll()).thenReturn(List.of());
+        lenient().when(bookingRepository.findAll()).thenReturn(List.of());
     }
 
     @Test
