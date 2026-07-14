@@ -31,15 +31,23 @@ class EmailServiceTest {
     }
 
     @Test
-    void validateAdminEmail_throwsExceptionIfIncorrect() {
+    void sendReservationRequestEmail_sendsToJulyaIfConfiguredIncorrectly() {
         properties.setAdminEmail("wrong@email.com");
-        assertThrows(IllegalStateException.class, () -> emailService.validateAdminEmail());
-    }
+        properties.setEmailEnabled(true);
 
-    @Test
-    void validateAdminEmail_passesIfCorrect() {
-        properties.setAdminEmail("julya.newfold@gmail.com");
-        emailService.validateAdminEmail(); // Should not throw
+        Booking booking = new Booking();
+        booking.setEmail("user@example.com");
+        booking.setDate("2023-10-27");
+        booking.setStartTime("10:00");
+        booking.setEndTime("12:00");
+
+        emailService.sendReservationRequestEmail(booking);
+
+        ArgumentCaptor<SimpleMailMessage> messageCaptor = ArgumentCaptor.forClass(SimpleMailMessage.class);
+        verify(mailSender).send(messageCaptor.capture());
+
+        SimpleMailMessage sentMessage = messageCaptor.getValue();
+        assertEquals("julya.newfold@gmail.com", sentMessage.getTo()[0]);
     }
 
     @Test
