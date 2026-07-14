@@ -1,118 +1,101 @@
 package com.horovod.hub.service;
 
 import com.horovod.hub.config.HorovodProperties;
-import java.security.SecureRandom;
-import java.time.Instant;
+import com.horovod.hub.domain.User;
+import com.horovod.hub.repository.UserRepository;
+import io.jsonwebtoken.Claims;
+import io.jsonwebtoken.Jwts;
+import io.jsonwebtoken.SignatureAlgorithm;
+import io.jsonwebtoken.security.Keys;
+import org.mindrot.jbcrypt.BCrypt;
+import org.springframework.stereotype.Service;
+
+import javax.crypto.SecretKey;
+import java.util.Date;
 import java.util.Map;
 import java.util.Optional;
-import java.util.concurrent.ConcurrentHashMap;
-import org.springframework.stereotype.Service;
 
 @Service
 public class AuthService {
 
-    private static final long OTP_TTL_SECONDS = 600;
-
     private final HorovodProperties properties;
-    private final SecureRandom random = new SecureRandom();
-    private final Map<String, OtpRecord> otpStore = new ConcurrentHashMap<>();
-    private final Map<String, UserSession> sessions = new ConcurrentHashMap<>();
+    private final UserRepository userRepository;
 
-    public AuthService(HorovodProperties properties) {
+    // In production, this should be an environment variable. Using a fixed key for simplicity.
+    private final SecretKey jwtSecretKey = Keys.secretKeyFor(SignatureAlgorithm.HS256);
+    private final long jwtExpirationMs = 86400000; // 24 hours
+
+    public AuthService(HorovodProperties properties, UserRepository userRepository) {
         this.properties = properties;
+        this.userRepository = userRepository;
     }
 
-    public Map<String, Object> getSession(String sessionId) {
-        if (sessionId == null) {
-            return Map.of("session", null);
+    public Map<String, Object> register(String email, String password) {
+        Optional<User> existingUser = userRepository.findByEmail(email);
+        if (existingUser.isPresent()) {
+            throw new IllegalArgumentException("User with this email already exists");
         }
-        UserSession session = sessions.get(sessionId);
-        if (session == null) {
-            return Map.of("session", null);
-        }
-        return Map.of("session", session.toMap());
+
+        String hashedPassword = BCrypt.hashpw(password, BCrypt.gensalt());
+        boolean isAdmin = properties.isAdminEmail(email);
+
+        User user = new User(email, hashedPassword, isAdmin);
+        userRepository.save(user);
+
+        return Map.of("success", true);
     }
 
-    public Optional<Map<String, Object>> loginWithPassword(String email, String password) {
-        if (!properties.isAdminEmail(email)) {
-            return Optional.empty();
+    public Optional<Map<String, Object>> login(String email, String password) {
+        Optional<User> userOptional = userRepository.findByEmail(email);
+
+        if (userOptional.isPresent()) {
+            User user = userOptional.get();
+            if (BCrypt.checkpw(password, user.getPassword())) {
+                String token = generateJwtToken(user);
+                return Optional.of(Map.of(
+                        "access_token", token,
+                        "user", Map.of("email", user.getEmail(), "isAdmin", user.isAdmin())
+                ));
+            }
         }
-        if (!properties.getAdminPasswordFallback().equals(password)) {
-            return Optional.empty();
-        }
-        UserSession session = createSession(email, true);
-        return Optional.of(Map.of(
-                "user", Map.of("email", email),
-                "session", session.toMap()
-        ));
+
+        return Optional.empty();
     }
 
-    public void sendOtp(String email) {
-        if (properties.isAdminEmail(email)) {
-            return;
-        }
-        String code = String.format("%04d", random.nextInt(10000));
-        otpStore.put(email.toLowerCase(), new OtpRecord(code, Instant.now().getEpochSecond()));
-        // Dev: OTP logged to console (no email provider wired yet)
-        System.out.println("[HOROVOD OTP] Email: " + email + " Code: " + code);
-    }
-
-    public Optional<Map<String, Object>> verifyOtp(String email, String token) {
-        String key = email.toLowerCase();
-        if (properties.isOtpBypass(token)) {
-            UserSession session = createSession(email, false);
-            return Optional.of(Map.of("session", session.toMap()));
+    public Map<String, Object> validateToken(String token) {
+        if (token == null || token.isBlank()) {
+            return java.util.Collections.singletonMap("session", null);
         }
 
-        OtpRecord record = otpStore.get(key);
-        if (record == null) {
-            return Optional.empty();
-        }
-        long now = Instant.now().getEpochSecond();
-        if (now - record.createdAt() > OTP_TTL_SECONDS) {
-            otpStore.remove(key);
-            return Optional.empty();
-        }
-        if (!record.code().equals(token.trim())) {
-            return Optional.empty();
-        }
-        otpStore.remove(key);
-        UserSession session = createSession(email, false);
-        return Optional.of(Map.of("session", session.toMap()));
-    }
+        try {
+            Claims claims = Jwts.parserBuilder()
+                    .setSigningKey(jwtSecretKey)
+                    .build()
+                    .parseClaimsJws(token)
+                    .getBody();
 
-    public void logout(String sessionId) {
-        if (sessionId != null) {
-            sessions.remove(sessionId);
+            String email = claims.getSubject();
+            boolean isAdmin = claims.get("isAdmin", Boolean.class);
+
+            return Map.of("session", Map.of(
+                    "access_token", token,
+                    "user", Map.of("email", email, "isAdmin", isAdmin)
+            ));
+        } catch (Exception e) {
+            return java.util.Collections.singletonMap("session", null);
         }
     }
 
-    private UserSession createSession(String email, boolean admin) {
-        String id = "sess_" + System.currentTimeMillis() + "_" + random.nextInt(100000);
-        UserSession session = new UserSession(id, email, admin);
-        sessions.put(id, session);
-        return session;
-    }
+    private String generateJwtToken(User user) {
+        Date now = new Date();
+        Date expiryDate = new Date(now.getTime() + jwtExpirationMs);
 
-    private record OtpRecord(String code, long createdAt) {
-    }
-
-    public static final class UserSession {
-        private final String id;
-        private final String email;
-        private final boolean admin;
-
-        public UserSession(String id, String email, boolean admin) {
-            this.id = id;
-            this.email = email;
-            this.admin = admin;
-        }
-
-        public Map<String, Object> toMap() {
-            return Map.of(
-                    "access_token", id,
-                    "user", Map.of("email", email, "isAdmin", admin)
-            );
-        }
+        return Jwts.builder()
+                .setSubject(user.getEmail())
+                .claim("isAdmin", user.isAdmin())
+                .setIssuedAt(now)
+                .setExpiration(expiryDate)
+                .signWith(jwtSecretKey)
+                .compact();
     }
 }
