@@ -9,7 +9,7 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 @Configuration
 public class WebConfig {
 
-    @Value("${horovod.cors-origins:http://localhost:3000,http://127.0.0.1:3000,https://horovod.sk}")
+    @Value("${horovod.cors-origins:http://localhost:3000,http://127.0.0.1:3000,http://localhost:5173,http://127.0.0.1:5173,https://horovod.sk}")
     private String corsOrigins;
 
     @Bean
