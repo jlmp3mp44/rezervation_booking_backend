@@ -16,17 +16,20 @@ public class BookingService {
     private final BookingValidationService validationService;
     private final HorovodProperties properties;
     private final EventBroadcastService eventBroadcastService;
+    private final EmailService emailService;
 
     public BookingService(
             BookingRepository bookingRepository,
             BookingValidationService validationService,
             HorovodProperties properties,
-            EventBroadcastService eventBroadcastService
+            EventBroadcastService eventBroadcastService,
+            EmailService emailService
     ) {
         this.bookingRepository = bookingRepository;
         this.validationService = validationService;
         this.properties = properties;
         this.eventBroadcastService = eventBroadcastService;
+        this.emailService = emailService;
     }
 
     public List<Booking> findAll() {
@@ -58,6 +61,11 @@ public class BookingService {
                 null,
                 saved
         ));
+
+        if (isNew) {
+            emailService.sendReservationRequestEmail(saved);
+        }
+
         return saved;
     }
 
