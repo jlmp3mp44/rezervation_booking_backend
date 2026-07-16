@@ -2,12 +2,15 @@ package com.horovod.hub.service;
 
 import com.horovod.hub.config.HorovodProperties;
 import com.horovod.hub.domain.Booking;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.mail.SimpleMailMessage;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.stereotype.Service;
 
 @Service
 public class EmailService {
+    private static final Logger log = LoggerFactory.getLogger(EmailService.class);
     private final JavaMailSender mailSender;
     private final HorovodProperties properties;
 
@@ -35,7 +38,7 @@ public class EmailService {
             message.setText("New reservation request from: " + booking.getEmail() + " at " + booking.getDate() + " (" + booking.getStartTime() + " - " + booking.getEndTime() + ")");
             mailSender.send(message);
         } catch (Exception e) {
-            e.printStackTrace();
+            log.error("Failed to send reservation request email to {}: {}", toEmail, e.getMessage());
         }
     }
 }
